@@ -1,0 +1,36 @@
+name: Supabase Healthcheck
+
+on:
+  schedule:
+    - cron: "15 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: supabase-healthcheck
+  cancel-in-progress: false
+
+jobs:
+  healthcheck:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      # Public health row only; no checkout, private data, artifacts or admin key.
+      - name: Check public Supabase health row
+        env:
+          SUPABASE_URL: ${{ secrets.MANMANTAN_HEALTHCHECK_URL }}
+          SUPABASE_PUBLISHABLE_KEY: ${{ secrets.MANMANTAN_HEALTHCHECK_PUBLISHABLE_KEY }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$SUPABASE_URL"
+          test -n "$SUPABASE_PUBLISHABLE_KEY"
+          body=$(curl --fail-with-body --silent --show-error \
+            --connect-timeout 10 --max-time 20 \
+            --retry 2 --retry-all-errors --retry-delay 10 \
+            --header "apikey: $SUPABASE_PUBLISHABLE_KEY" \
+            --header "Accept: application/json" \
+            "${SUPABASE_URL%/}/rest/v1/service_healthcheck?select=id,label&id=eq.1")
+          printf '%s' "$body" | python3 -c 'import json,sys; rows=json.load(sys.stdin); assert isinstance(rows,list) and len(rows)==1 and rows[0].get("id")==1 and rows[0].get("label")=="ok", "Unexpected health response"; print("Public Supabase healthcheck passed")'
